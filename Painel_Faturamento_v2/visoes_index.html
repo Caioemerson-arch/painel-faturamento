@@ -675,6 +675,7 @@ body{font-family:Arial,sans-serif;background:var(--bg);color:var(--pt);font-size
       <label style="display:flex;align-items:center;gap:9px;padding:9px 12px;cursor:pointer;font-size:13px"><input type="checkbox" id="xl-d-qtd" checked onchange="atualizarResumoExcel()" style="width:15px;height:15px;accent-color:#BE2F3B"> <span><strong>Quantidade de serviços</strong> <span style="color:var(--tx2)">— Previsto · Executado · Liberado</span></span></label>
       <label style="display:flex;align-items:center;gap:9px;padding:9px 12px;cursor:pointer;font-size:13px;border-top:1px solid var(--bd)"><input type="checkbox" id="xl-d-tar" onchange="atualizarResumoExcel()" style="width:15px;height:15px;accent-color:#BE2F3B"> <span><strong>Tarifa unitária (R$)</strong> <span style="color:var(--tx2)">— caderno · boletim</span></span></label>
       <label style="display:flex;align-items:center;gap:9px;padding:9px 12px;cursor:pointer;font-size:13px;border-top:1px solid var(--bd)"><input type="checkbox" id="xl-d-fat" onchange="atualizarResumoExcel()" style="width:15px;height:15px;accent-color:#BE2F3B"> <span><strong>Faturamento (R$)</strong> <span style="color:var(--tx2)">— Previsto · Executado · Liberado</span></span></label>
+<label style="display:flex;align-items:center;gap:9px;padding:9px 12px;cursor:pointer;font-size:13px;border-top:1px solid var(--bd)"><input type="checkbox" id="xl-d-eq" onchange="atualizarResumoExcel()" style="width:15px;height:15px;accent-color:#BE2F3B"> <span><strong>Quantidade de equipes por função</strong> <span style="color:var(--tx2)">— aba "Equipes" (quadro vigente de cada mês)</span></span></label>
     </div>
     <div id="xl-resumo" style="font-size:12px;color:var(--tx2);margin-bottom:1rem;padding:12px 14px;background:rgba(190,47,59,.06);border:1px solid rgba(190,47,59,.25);border-radius:var(--r2);line-height:1.5"></div>
     <div class="btn-row">
@@ -1592,6 +1593,53 @@ async function carregarProdutividade(est,ano,mes,proc,data){
     ' Totais, média geral e ranking são ponderados (soma dos eventos ÷ soma das equipes).'+(est==='PI'?' No PI o cálculo é por função no estado.':'')+(reg?' Filtrado pela regional '+reg+'.':'');
 }
 
+
+// ═══ DESCRIÇÃO DO CÁLCULO NOS CARDS DE FUNÇÃO (ícone "i") ═══
+const SERV_NOME={'5081700003':'Serv. Faturamento Imediato (Leitura Urbana FI)','5081400020':'Leitura Urbana FI','5081700004':'Notas de Serviço GEGC','5081700005':'Serv. Fat. Não Imediato Urbano (Entrega Fatura Urbana)','5081100006':'Entrega Especial','5081800003':'Faturamento Simultâneo (Leitura Rural FI)','5081400019':'Leitura Rural FS','5081100003':'Entrega Alta Tensão','5081700006':'Serv. Fat. Não Imediato Rural (Entrega Fatura Rural)'};
+(function(){if(document.getElementById('eqt-i-css')) return;const st=document.createElement('style');st.id='eqt-i-css';
+  st.textContent='.eqt-i{position:absolute;top:8px;right:8px;width:18px;height:18px;border-radius:50%;border:1.5px solid #BE2F3B;color:#BE2F3B;font:700 11px/15px sans-serif;text-align:center;cursor:pointer;background:var(--br);z-index:5}'+
+  '.eqt-pop{display:none;position:absolute;top:32px;width:330px;max-width:80vw;background:var(--br);border:1px solid #BE2F3B;border-radius:10px;padding:10px 12px;box-shadow:0 6px 18px rgba(0,0,0,.14);z-index:60;text-align:left;font-size:12px;line-height:1.5;color:var(--pt);font-weight:400}'+
+  '.eqt-i:hover+.eqt-pop,.eqt-pop:hover,.eqt-pop.open{display:block}'+
+  '.eqt-sv{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;background:var(--bg);margin:2px 3px 2px 0}.eqt-sv small{color:var(--tx2)}';
+  document.head.appendChild(st);
+  document.addEventListener('click',e=>{if(!e.target.closest('.eqt-i,.eqt-pop')) document.querySelectorAll('.eqt-pop.open').forEach(p=>p.classList.remove('open'));});})();
+function eqtChips(cods,est){
+  const nome=c=>SERV_NOME[c]||(C.tars.find(t=>String(t.cod_servico)===c&&t.estado===est)?.descricao_servico)||c;
+  return '<div style="margin-top:6px">'+[...cods].map(String).map(c=>`<span class="eqt-sv">${nome(c)} <small>${c}</small></span>`).join('')+'</div>';
+}
+function eqtPoeInfo(card,titulo,html){
+  if(!card||card.querySelector('.eqt-i')) return;
+  card.style.position='relative';
+  const r=card.getBoundingClientRect(),esq=r.left<(window.innerWidth||1200)/2;
+  card.insertAdjacentHTML('beforeend',`<span class="eqt-i" title="Como é calculado" onclick="this.nextElementSibling.classList.toggle('open')">i</span><div class="eqt-pop" style="${esq?'left:8px':'right:8px'}"><div style="font-weight:700;margin-bottom:4px">Como é calculado — ${titulo}</div>${html}</div>`);
+}
+function eqtAplicarInfo(){
+  const est=document.getElementById('eqt-est')?.value||'MA',proc=document.getElementById('eqt-proc')?.value||'leitura';
+  const codsCob=new Set(C.tars.filter(t=>t.estado===est&&String(t.processo||'').toLowerCase()==='cobranca').map(t=>String(t.cod_servico)));
+  const ATD='<div>Cálculo a definir: a quantidade do Atendimento é de PAs (postos), não de eventos de campo.</div>';
+  const EQ='<div style="color:var(--tx2);margin-top:4px">Equipes: quadro de equipes vigente no mês.</div>';
+  if(EQT_MODO==='prod'){
+    document.querySelectorAll('#eqp-kpis > div').forEach(card=>{
+      const t=(card.firstElementChild?.textContent||'').trim();
+      const fn=Object.keys(FUNCAO_SERVICOS).find(f=>f.replace('Agente Comercial ','')===t);
+      if(fn) eqtPoeInfo(card,fn,'<div><strong>Média</strong> = eventos executados dos serviços abaixo ÷ equipes da função.<br><strong>Meta</strong> = eventos previstos desses serviços ÷ equipes.</div>'+EQ+eqtChips(FUNCAO_SERVICOS[fn],est));
+      else if(t==='Cobrança (processo)') eqtPoeInfo(card,'Cobrança','<div><strong>Média</strong> = eventos executados de Cobrança ÷ total de equipes de Cobrança.<br><strong>Meta</strong> = eventos previstos ÷ equipes. Os serviços não são separados por função.</div>'+EQ+eqtChips(codsCob,est));
+    });
+    return;
+  }
+  document.querySelectorAll('#eqt-cards .card').forEach(card=>{
+    const t=(card.querySelector('.cl')?.textContent||'').trim();
+    if(proc==='atendimento'){eqtPoeInfo(card,t,ATD);return;}
+    if(proc==='leitura'&&FUNCAO_SERVICOS[t]) eqtPoeInfo(card,t,'<div><strong>Ticket</strong> = valor executado dos serviços abaixo ÷ equipes da função.<br>Valor executado = quantidade executada × tarifa do caderno.</div>'+EQ+eqtChips(FUNCAO_SERVICOS[t],est));
+    else if(proc==='leitura'&&/total de equipes/.test(t)) eqtPoeInfo(card,'Leitura (total)','<div><strong>Ticket médio</strong> = valor executado de todos os serviços da Leitura ÷ total de equipes da Leitura.</div>'+EQ+'<div style="margin-top:4px;color:var(--tx2)">Os serviços de cada função estão no ícone do card da função.</div>');
+    else if(proc==='cobranca'&&/total de equipes/.test(t)) eqtPoeInfo(card,'Cobrança','<div><strong>Ticket global</strong> = valor executado de todos os serviços de Cobrança ÷ total de equipes de Cobrança.</div>'+EQ+eqtChips(codsCob,est));
+    else if(proc==='cobranca') eqtPoeInfo(card,t,'<div>Na Cobrança os serviços não são separados por função: o ticket é calculado no processo inteiro (veja o card de total).</div>'+EQ);
+  });
+}
+// Aplica o ícone depois de cada carregamento da aba, sem alterar a função de cálculo
+const _eqtCarregarOrig=carregarEquipesTicket;
+carregarEquipesTicket=async function(...a){await _eqtCarregarOrig.apply(this,a);try{eqtAplicarInfo();}catch(e){console.warn('info cards',e);}};
+
 // ═══ VISÃO GLOBAL (MA · PI · RJ) — RJ somente leitura, mesma regra do painel RJ ═══
 let chGlob=null,GL_MODO='mensal',GL_EQRJ=null;const GL_EQMP={};
 const GL_PROCS=['leitura','cobranca','atendimento'];
@@ -1742,19 +1790,21 @@ function atualizarResumoExcel(){
   if(document.getElementById('xl-d-qtd')?.checked) partes.push('Quantidade (Prev/Exec/Liberado)');
   if(document.getElementById('xl-d-tar')?.checked) partes.push('Tarifa (caderno/boletim)');
   if(document.getElementById('xl-d-fat')?.checked) partes.push('Faturamento (Prev/Exec/Liberado)');
+  if(document.getElementById('xl-d-eq')?.checked) partes.push('Equipes por função (aba Equipes)');
   const cols=partes.length?partes.join(' · '):'<strong style="color:#BE2F3B">selecione ao menos um tipo de dado</strong>';
-  el.innerHTML=`Você vai extrair <strong>${MN[mi].slice(0,3)}/${yi} → ${MN[mf].slice(0,3)}/${yf}</strong> · <strong>${n} ${n===1?'mês':'meses'}</strong> · ${estNome} · ${reg} · <strong>${procNome}</strong>.<br>Colunas: ${cols} — por serviço e regional.`;
+  el.innerHTML=`Você vai extrair <strong>${MN[mi].slice(0,3)}/${yi} → ${MN[mf].slice(0,3)}/${yf}</strong> · <strong>${n} ${n===1?'mês':'meses'}</strong> · ${estNome} · ${reg} · <strong>${procNome}</strong>.<br>Colunas: ${cols}${(document.getElementById('xl-d-qtd')?.checked||document.getElementById('xl-d-tar')?.checked||document.getElementById('xl-d-fat')?.checked)?' — por serviço e regional':''}.`;
 }
 function abrirModalExcel(){document.getElementById('modal-excel').classList.add('open');const sp=document.getElementById('xl-proc');if(sp&&['leitura','cobranca','atendimento'].includes(PROC_ATUAL)) sp.value=PROC_ATUAL;aplicarPresetExcel('atual');}
 function fecharModalExcel(){document.getElementById('modal-excel').classList.remove('open');}
-function exportarExcel(){
+async function exportarExcel(){
   const est=document.getElementById('xl-est').value,reg=document.getElementById('xl-reg').value;
   const proc=document.getElementById('xl-proc')?.value||'leitura';
   const mesIni=parseInt(document.getElementById('xl-mes-ini').value),anoIni=parseInt(document.getElementById('xl-ano-ini').value);
   const mesFim=parseInt(document.getElementById('xl-mes-fim').value),anoFim=parseInt(document.getElementById('xl-ano-fim').value);
   if(anoFim*12+mesFim < anoIni*12+mesIni){alert('O período final está antes do inicial. Ajuste as datas antes de exportar.');return;}
   const wQtd=document.getElementById('xl-d-qtd').checked,wTar=document.getElementById('xl-d-tar').checked,wFat=document.getElementById('xl-d-fat').checked;
-  if(!wQtd&&!wTar&&!wFat){alert('Selecione ao menos um tipo de dado para extrair.');return;}
+  const wEq=!!document.getElementById('xl-d-eq')?.checked;
+  if(!wQtd&&!wTar&&!wFat&&!wEq){alert('Selecione ao menos um tipo de dado para extrair.');return;}
   const header=['Mês/Ano','Estado','Regional','Serviço'];
   if(wQtd) header.push('Qtd Previsto','Qtd Executado','Qtd Liberada');
   if(wTar) header.push('Tarifa Caderno (R$)','Tarifa Boletim (R$)');
@@ -1787,7 +1837,25 @@ function exportarExcel(){
   if(wQtd) cols.push({wch:14},{wch:16},{wch:12});
   if(wTar) cols.push({wch:18},{wch:18});
   if(wFat) cols.push({wch:18},{wch:18},{wch:16});
-  const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=cols;XLSX.utils.book_append_sheet(wb,ws,'Dados');
+  const wb=XLSX.utils.book_new();
+  if(wQtd||wTar||wFat){const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=cols;XLSX.utils.book_append_sheet(wb,ws,'Dados');}
+  if(wEq){ // Aba "Equipes": quadro vigente de cada mês, por estado × regional × função (respeita período, estado, regional e processo)
+    const PROC_ROT={leitura:'Leitura',cobranca:'Cobrança e Negociação',atendimento:'Atendimento'};
+    const eqRows=[['Mês/Ano','Estado','Regional','Processo','Função','Equipes']];let totEq=0;
+    const umMes=(anoIni===anoFim&&mesIni===mesFim);
+    for(const e of estados){
+      for(let a=anoIni;a<=anoFim;a++){
+        const dd=await getEquipesMAPI(e,a),funcs=EQT_FUNCOES[proc]||[],regsE=EQT_REGS[e]||[];
+        for(let m=1;m<=12;m++){const k=a*12+m;if(k<anoIni*12+mesIni||k>anoFim*12+mesFim) continue;
+          regsE.forEach(rg=>{if(reg&&!(e==='PI'&&reg==='PIAUÍ')&&rg!==reg) return;
+            funcs.forEach(fn=>{const q=dd.filter(d=>d.processo===proc&&d.funcao===fn&&d.regional===rg&&d.mes===m).reduce((s,d)=>s+(parseInt(d.quantidade)||0),0);
+              if(q>0){eqRows.push([mA(m,a),e,rg,PROC_ROT[proc]||proc,fn,q]);totEq+=q;}});});}
+      }
+    }
+    if(eqRows.length===1) eqRows.push(['Sem quadro de equipes para o período e filtros selecionados','','','','','']);
+    else if(umMes) eqRows.push(['Total','','','','',totEq]);
+    const we=XLSX.utils.aoa_to_sheet(eqRows);we['!cols']=[{wch:10},{wch:8},{wch:16},{wch:22},{wch:40},{wch:10}];XLSX.utils.book_append_sheet(wb,we,'Equipes');
+  }
   XLSX.writeFile(wb,`CENEGED_${est}_${proc}_${mA(mesIni,anoIni).replace('/','_')}_${mA(mesFim,anoFim).replace('/','_')}.xlsx`);fecharModalExcel();
 }
 

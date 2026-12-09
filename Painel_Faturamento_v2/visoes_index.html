@@ -662,7 +662,7 @@ body{font-family:Arial,sans-serif;background:var(--bg);color:var(--pt);font-size
       <button type="button" class="chip" data-p="custom" onclick="aplicarPresetExcel('custom')">Personalizado</button>
     </div>
     <div class="modal-grid">
-      <div class="fg"><label>Estado</label><select id="xl-est"></select></div>
+      <div class="fg"><label>Estado</label><select id="xl-est" onchange="atualizarResumoExcel()"></select></div>
       <div class="fg"><label>Regional</label><select id="xl-reg"><option value="">Todas</option></select></div>
       <div class="fg" style="grid-column:1/-1"><label>Processo</label><select id="xl-proc" onchange="atualizarResumoExcel()"><option value="leitura">Leitura</option><option value="cobranca">Cobrança e Negociação</option><option value="atendimento">Atendimento</option></select></div>
       <div class="fg"><label>Mês início</label><select id="xl-mes-ini"></select></div>
@@ -676,6 +676,8 @@ body{font-family:Arial,sans-serif;background:var(--bg);color:var(--pt);font-size
       <label style="display:flex;align-items:center;gap:9px;padding:9px 12px;cursor:pointer;font-size:13px;border-top:1px solid var(--bd)"><input type="checkbox" id="xl-d-tar" onchange="atualizarResumoExcel()" style="width:15px;height:15px;accent-color:#BE2F3B"> <span><strong>Tarifa unitária (R$)</strong> <span style="color:var(--tx2)">— caderno · boletim</span></span></label>
       <label style="display:flex;align-items:center;gap:9px;padding:9px 12px;cursor:pointer;font-size:13px;border-top:1px solid var(--bd)"><input type="checkbox" id="xl-d-fat" onchange="atualizarResumoExcel()" style="width:15px;height:15px;accent-color:#BE2F3B"> <span><strong>Faturamento (R$)</strong> <span style="color:var(--tx2)">— Previsto · Executado · Liberado</span></span></label>
 <label style="display:flex;align-items:center;gap:9px;padding:9px 12px;cursor:pointer;font-size:13px;border-top:1px solid var(--bd)"><input type="checkbox" id="xl-d-eq" onchange="atualizarResumoExcel()" style="width:15px;height:15px;accent-color:#BE2F3B"> <span><strong>Quantidade de equipes por função</strong> <span style="color:var(--tx2)">— aba "Equipes" (quadro vigente de cada mês)</span></span></label>
+<label style="display:flex;align-items:center;gap:9px;padding:9px 12px;cursor:pointer;font-size:13px;border-top:1px solid var(--bd)"><input type="checkbox" id="xl-d-cad" onchange="xlCadToggle();atualizarResumoExcel()" style="width:15px;height:15px;accent-color:#BE2F3B"> <span><strong>Tarifas de um caderno específico</strong> <span style="color:var(--tx2)">— aba "Caderno" (o período não se aplica)</span></span></label>
+<div id="xl-cad-box" style="display:none;padding:2px 12px 10px 36px"><label style="font-size:11px;color:var(--tx2);font-weight:700;display:block;margin-bottom:3px">Caderno</label><select id="xl-cad" onchange="atualizarResumoExcel()" style="width:100%;font-size:12px;padding:6px 8px;border:1px solid var(--bd);border-radius:6px;background:var(--br)"></select><div style="font-size:11px;color:var(--tx2);margin-top:4px">Cadernos de MA e PI (ativos e histórico), filtrados pelo Estado e Processo acima.</div></div>
     </div>
     <div id="xl-resumo" style="font-size:12px;color:var(--tx2);margin-bottom:1rem;padding:12px 14px;background:rgba(190,47,59,.06);border:1px solid rgba(190,47,59,.25);border-radius:var(--r2);line-height:1.5"></div>
     <div class="btn-row">
@@ -1753,6 +1755,37 @@ async function carregarGlobal(){
   document.getElementById('gl-ticket').innerHTML=tb;
 }
 
+
+// ═══ EXPORTAR: TARIFAS DE UM CADERNO ESPECÍFICO (MA/PI) ═══
+const XL_PROC_ROT={leitura:'Leitura',cobranca:'Cobrança e Negociação',atendimento:'Atendimento'};
+function xlProcCad(c){const t=C.tars.find(x=>x.caderno_id===c.id&&x.processo);return (t&&String(t.processo).toLowerCase())||'leitura';}
+function xlFmtVig(c){const f=c.data_fim?String(c.data_fim).slice(0,7).split('-').reverse().join('/'):'em aberto';return `${c.vigencia_inicio||'?'} → ${f}`;}
+function xlCadOpcoes(){
+  const s=document.getElementById('xl-cad');if(!s) return;
+  const est=document.getElementById('xl-est')?.value||'MA',proc=document.getElementById('xl-proc')?.value||'leitura';
+  const ests=est==='TODOS'?['MA','PI']:[est];
+  const vk=c=>{const m=String(c.vigencia_inicio||'').match(/(\d{1,2})\/(\d{4})/);return m?(+m[2])*100+(+m[1]):0;};
+  const lista=C.cads.filter(c=>ests.includes(c.estado)&&xlProcCad(c)===proc).sort((a,b)=>(b.ativo-a.ativo)||vk(b)-vk(a)||b.id-a.id);
+  const cur=s.value;
+  s.innerHTML=lista.length?lista.map(c=>`<option value="${c.id}">${c.estado} · ${XL_PROC_ROT[proc]} · vigência ${xlFmtVig(c)} · ${c.ativo?'ativo':'histórico'}</option>`).join(''):'<option value="">Nenhum caderno para este estado e processo</option>';
+  if(lista.some(c=>String(c.id)===cur)) s.value=cur;
+}
+function xlCadToggle(){const on=document.getElementById('xl-d-cad')?.checked;const b=document.getElementById('xl-cad-box');if(b) b.style.display=on?'':'none';if(on) xlCadOpcoes();}
+function xlAbaCaderno(wb){
+  const id=parseInt(document.getElementById('xl-cad')?.value);const c=C.cads.find(x=>x.id===id);
+  if(!c){alert('Selecione um caderno para exportar as tarifas.');return false;}
+  const tars=C.tars.filter(t=>t.caderno_id===id).slice().sort((a,b)=>String(a.regional).localeCompare(String(b.regional))||String(a.cod_servico).localeCompare(String(b.cod_servico)));
+  const rows=[[`Caderno ${c.estado} · ${XL_PROC_ROT[xlProcCad(c)]} · vigência ${xlFmtVig(c)} · ${c.ativo?'ativo':'histórico'}`],[],
+    ['Regional','Código','Serviço','Tarifa (R$)','Eventos previstos','Fat. previsto (R$)']];
+  let tot=0;
+  tars.forEach(t=>{const pu=parseFloat(t.preco_unitario)||0,ev=parseFloat(t.eventos_previstos)||0,fp=+(pu*ev).toFixed(2);tot+=fp;
+    rows.push([t.regional||'—',String(t.cod_servico),t.descricao_servico||'',pu,ev,fp]);});
+  if(!tars.length) rows.push(['Caderno sem tarifas cadastradas','','','','','']);
+  else rows.push(['Total','','','','',+tot.toFixed(2)]);
+  const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:16},{wch:13},{wch:52},{wch:14},{wch:17},{wch:18}];
+  XLSX.utils.book_append_sheet(wb,ws,'Caderno');return true;
+}
+
 // ═══ EXCEL ═══
 let EXCEL_PRESET='atual';
 function preencherModalExcel(){
@@ -1777,6 +1810,7 @@ function aplicarPresetExcel(preset){
   atualizarResumoExcel();
 }
 function atualizarResumoExcel(){
+  try{if(document.getElementById('xl-d-cad')?.checked) xlCadOpcoes();}catch(e){}
   const el=document.getElementById('xl-resumo');if(!el) return;
   const est=document.getElementById('xl-est').value;
   const reg=document.getElementById('xl-reg').value||'todas as regionais';
@@ -1791,6 +1825,7 @@ function atualizarResumoExcel(){
   if(document.getElementById('xl-d-tar')?.checked) partes.push('Tarifa (caderno/boletim)');
   if(document.getElementById('xl-d-fat')?.checked) partes.push('Faturamento (Prev/Exec/Liberado)');
   if(document.getElementById('xl-d-eq')?.checked) partes.push('Equipes por função (aba Equipes)');
+  if(document.getElementById('xl-d-cad')?.checked) partes.push('Tarifas do caderno selecionado (aba Caderno)');
   const cols=partes.length?partes.join(' · '):'<strong style="color:#BE2F3B">selecione ao menos um tipo de dado</strong>';
   el.innerHTML=`Você vai extrair <strong>${MN[mi].slice(0,3)}/${yi} → ${MN[mf].slice(0,3)}/${yf}</strong> · <strong>${n} ${n===1?'mês':'meses'}</strong> · ${estNome} · ${reg} · <strong>${procNome}</strong>.<br>Colunas: ${cols}${(document.getElementById('xl-d-qtd')?.checked||document.getElementById('xl-d-tar')?.checked||document.getElementById('xl-d-fat')?.checked)?' — por serviço e regional':''}.`;
 }
@@ -1801,10 +1836,13 @@ async function exportarExcel(){
   const proc=document.getElementById('xl-proc')?.value||'leitura';
   const mesIni=parseInt(document.getElementById('xl-mes-ini').value),anoIni=parseInt(document.getElementById('xl-ano-ini').value);
   const mesFim=parseInt(document.getElementById('xl-mes-fim').value),anoFim=parseInt(document.getElementById('xl-ano-fim').value);
-  if(anoFim*12+mesFim < anoIni*12+mesIni){alert('O período final está antes do inicial. Ajuste as datas antes de exportar.');return;}
+  const soCad=!!document.getElementById('xl-d-cad')?.checked&&!['xl-d-qtd','xl-d-tar','xl-d-fat','xl-d-eq'].some(i=>document.getElementById(i)?.checked);
+  if(!soCad&&anoFim*12+mesFim < anoIni*12+mesIni){alert('O período final está antes do inicial. Ajuste as datas antes de exportar.');return;}
   const wQtd=document.getElementById('xl-d-qtd').checked,wTar=document.getElementById('xl-d-tar').checked,wFat=document.getElementById('xl-d-fat').checked;
   const wEq=!!document.getElementById('xl-d-eq')?.checked;
-  if(!wQtd&&!wTar&&!wFat&&!wEq){alert('Selecione ao menos um tipo de dado para extrair.');return;}
+  const wCad=!!document.getElementById('xl-d-cad')?.checked;
+  if(!wQtd&&!wTar&&!wFat&&!wEq&&!wCad){alert('Selecione ao menos um tipo de dado para extrair.');return;}
+  if(wCad&&!C.cads.some(c=>c.id===parseInt(document.getElementById('xl-cad')?.value))){alert('Selecione um caderno para exportar as tarifas.');return;}
   const header=['Mês/Ano','Estado','Regional','Serviço'];
   if(wQtd) header.push('Qtd Previsto','Qtd Executado','Qtd Liberada');
   if(wTar) header.push('Tarifa Caderno (R$)','Tarifa Boletim (R$)');
@@ -1856,6 +1894,8 @@ async function exportarExcel(){
     else if(umMes) eqRows.push(['Total','','','','',totEq]);
     const we=XLSX.utils.aoa_to_sheet(eqRows);we['!cols']=[{wch:10},{wch:8},{wch:16},{wch:22},{wch:40},{wch:10}];XLSX.utils.book_append_sheet(wb,we,'Equipes');
   }
+  if(wCad&&!xlAbaCaderno(wb)) return;
+  if(soCad){const c=C.cads.find(x=>x.id===parseInt(document.getElementById('xl-cad').value));XLSX.writeFile(wb,`CENEGED_Caderno_${c.estado}_${proc}_vig_${String(c.vigencia_inicio||'').replace('/','_')}.xlsx`);fecharModalExcel();return;}
   XLSX.writeFile(wb,`CENEGED_${est}_${proc}_${mA(mesIni,anoIni).replace('/','_')}_${mA(mesFim,anoFim).replace('/','_')}.xlsx`);fecharModalExcel();
 }
 

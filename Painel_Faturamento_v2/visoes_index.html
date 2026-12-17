@@ -664,7 +664,7 @@ body{font-family:Arial,sans-serif;background:var(--bg);color:var(--pt);font-size
     <div class="modal-grid">
       <div class="fg"><label>Estado</label><select id="xl-est" onchange="atualizarResumoExcel()"></select></div>
       <div class="fg"><label>Regional</label><select id="xl-reg"><option value="">Todas</option></select></div>
-      <div class="fg" style="grid-column:1/-1"><label>Processo</label><select id="xl-proc" onchange="atualizarResumoExcel()"><option value="leitura">Leitura</option><option value="cobranca">Cobrança e Negociação</option><option value="atendimento">Atendimento</option></select></div>
+      <div class="fg" style="grid-column:1/-1"><label>Processo</label><select id="xl-proc" onchange="atualizarResumoExcel()"><option value="leitura">Leitura</option><option value="cobranca">Cobrança e Negociação</option><option value="atendimento">Atendimento</option><option value="todos">Todos os processos</option></select></div>
       <div class="fg"><label>Mês início</label><select id="xl-mes-ini"></select></div>
       <div class="fg"><label>Ano início</label><select id="xl-ano-ini"></select></div>
       <div class="fg"><label>Mês fim</label><select id="xl-mes-fim"></select></div>
@@ -1765,9 +1765,9 @@ function xlCadOpcoes(){
   const est=document.getElementById('xl-est')?.value||'MA',proc=document.getElementById('xl-proc')?.value||'leitura';
   const ests=est==='TODOS'?['MA','PI']:[est];
   const vk=c=>{const m=String(c.vigencia_inicio||'').match(/(\d{1,2})\/(\d{4})/);return m?(+m[2])*100+(+m[1]):0;};
-  const lista=C.cads.filter(c=>ests.includes(c.estado)&&xlProcCad(c)===proc).sort((a,b)=>(b.ativo-a.ativo)||vk(b)-vk(a)||b.id-a.id);
+  const lista=C.cads.filter(c=>ests.includes(c.estado)&&(proc==='todos'||xlProcCad(c)===proc)).sort((a,b)=>(b.ativo-a.ativo)||vk(b)-vk(a)||b.id-a.id);
   const cur=s.value;
-  s.innerHTML=lista.length?lista.map(c=>`<option value="${c.id}">${c.estado} · ${XL_PROC_ROT[proc]} · vigência ${xlFmtVig(c)} · ${c.ativo?'ativo':'histórico'}</option>`).join(''):'<option value="">Nenhum caderno para este estado e processo</option>';
+  s.innerHTML=lista.length?lista.map(c=>`<option value="${c.id}">${c.estado} · ${XL_PROC_ROT[xlProcCad(c)]} · vigência ${xlFmtVig(c)} · ${c.ativo?'ativo':'histórico'}</option>`).join(''):'<option value="">Nenhum caderno para este estado e processo</option>';
   if(lista.some(c=>String(c.id)===cur)) s.value=cur;
 }
 function xlCadToggle(){const on=document.getElementById('xl-d-cad')?.checked;const b=document.getElementById('xl-cad-box');if(b) b.style.display=on?'':'none';if(on) xlCadOpcoes();}
@@ -1818,7 +1818,7 @@ function atualizarResumoExcel(){
   const mf=+document.getElementById('xl-mes-fim').value,yf=+document.getElementById('xl-ano-fim').value;
   const n=(yf*12+mf)-(yi*12+mi)+1;
   const estNome={MA:'Maranhão',PI:'Piauí',TODOS:'Consolidado (MA+PI)'}[est]||est;
-  const procNome={leitura:'Leitura',cobranca:'Cobrança e Negociação',atendimento:'Atendimento'}[document.getElementById('xl-proc')?.value||'leitura'];
+  const procNome={leitura:'Leitura',cobranca:'Cobrança e Negociação',atendimento:'Atendimento',todos:'todos os processos'}[document.getElementById('xl-proc')?.value||'leitura'];
   if(n<1){el.innerHTML='<strong style="color:#BE2F3B">O mês/ano final está antes do inicial.</strong> Ajuste o período.';return;}
   const partes=[];
   if(document.getElementById('xl-d-qtd')?.checked) partes.push('Quantidade (Prev/Exec/Liberado)');
@@ -1843,7 +1843,8 @@ async function exportarExcel(){
   const wCad=!!document.getElementById('xl-d-cad')?.checked;
   if(!wQtd&&!wTar&&!wFat&&!wEq&&!wCad){alert('Selecione ao menos um tipo de dado para extrair.');return;}
   if(wCad&&!C.cads.some(c=>c.id===parseInt(document.getElementById('xl-cad')?.value))){alert('Selecione um caderno para exportar as tarifas.');return;}
-  const header=['Mês/Ano','Estado','Regional','Serviço'];
+  const PROCS_XL=proc==='todos'?['leitura','cobranca','atendimento']:[proc];
+  const header=proc==='todos'?['Mês/Ano','Estado','Regional','Processo','Serviço']:['Mês/Ano','Estado','Regional','Serviço'];
   if(wQtd) header.push('Qtd Previsto','Qtd Executado','Qtd Liberada');
   if(wTar) header.push('Tarifa Caderno (R$)','Tarifa Boletim (R$)');
   if(wFat) header.push('Fat. Previsto (R$)','Fat. Executado (R$)','Valor Liberado (R$)');
@@ -1854,24 +1855,26 @@ async function exportarExcel(){
     estados.forEach(e=>{
       const regs = reg ? [reg] : (REGS[e]||['']);
       regs.forEach(r=>{
-        const codsP=codsDoProcesso(e,proc);const svcMap={};getTarifas(e,mes,ano,r,proc).forEach(t=>{const c=t.cod_servico;if(!svcMap[c])svcMap[c]={desc:t.descricao_servico,prev:0,tar:0};svcMap[c].prev+=parseFloat(t.eventos_previstos)||0;svcMap[c].tar=parseFloat(t.preco_unitario)||0;});
-        const execMap={},execV={};getProd(e,mes,ano,r).filter(rp=>rp._virtual?rp.processo===proc:codsP.has(String(rp.cod_servico))).forEach(rp=>{const q=parseFloat(rp.qde_executada)||0;execMap[rp.cod_servico]=(execMap[rp.cod_servico]||0)+q;if(rp._tar!=null) execV[rp.cod_servico]=(execV[rp.cod_servico]||0)+q*rp._tar;});
-        const pQ={},pV={};getItens(e,mes,ano,r).filter(i=>{const ip=String(i.processo||'').toLowerCase();return (ip&&ip!=='leitura')?ip===proc:codsP.has(String(i.cod_servico));}).forEach(i=>{if(!svcMap[i.cod_servico]) svcMap[i.cod_servico]={desc:i.descricao_servico||i.cod_servico,prev:0,tar:0};const c=i.cod_servico,q=parseFloat(i.qde_paga)||0,p=parseFloat(i.preco_unitario)||0;pQ[c]=(pQ[c]||0)+q;pV[c]=(pV[c]||0)+q*p;});
-        const svcs=new Set([...Object.keys(svcMap),...Object.keys(execMap),...Object.keys(pQ)]);
-        svcs.forEach(cod=>{
-          const qPrev=svcMap[cod]?.prev||0,qExec=execMap[cod]||0,qPago=pQ[cod]||0;
-          const tarCad=svcMap[cod]?.tar||0,tarBol=pQ[cod]?((pV[cod]||0)/pQ[cod]):0;
-          const row=[mA(mes,ano),e,r||'—',svcMap[cod]?.desc||cod];
-          if(wQtd) row.push(qPrev,qExec,qPago);
-          if(wTar) row.push(+tarCad.toFixed(2),+tarBol.toFixed(2));
-          if(wFat) row.push(+(qPrev*tarCad).toFixed(2),+(execV[cod]!=null?execV[cod]:qExec*tarCad).toFixed(2),+(pV[cod]||0).toFixed(2));
-          rows.push(row);
-        });
+       PROCS_XL.forEach(pr=>{
+          const codsP=codsDoProcesso(e,pr);const svcMap={};getTarifas(e,mes,ano,r,pr).forEach(t=>{const c=t.cod_servico;if(!svcMap[c])svcMap[c]={desc:t.descricao_servico,prev:0,tar:0};svcMap[c].prev+=parseFloat(t.eventos_previstos)||0;svcMap[c].tar=parseFloat(t.preco_unitario)||0;});
+          const execMap={},execV={};getProd(e,mes,ano,r).filter(rp=>rp._virtual?rp.processo===pr:codsP.has(String(rp.cod_servico))).forEach(rp=>{const q=parseFloat(rp.qde_executada)||0;execMap[rp.cod_servico]=(execMap[rp.cod_servico]||0)+q;if(rp._tar!=null) execV[rp.cod_servico]=(execV[rp.cod_servico]||0)+q*rp._tar;});
+          const pQ={},pV={};getItens(e,mes,ano,r).filter(i=>{const ip=String(i.processo||'').toLowerCase();return (ip&&ip!=='leitura')?ip===pr:codsP.has(String(i.cod_servico));}).forEach(i=>{if(!svcMap[i.cod_servico]) svcMap[i.cod_servico]={desc:i.descricao_servico||i.cod_servico,prev:0,tar:0};const c=i.cod_servico,q=parseFloat(i.qde_paga)||0,p=parseFloat(i.preco_unitario)||0;pQ[c]=(pQ[c]||0)+q;pV[c]=(pV[c]||0)+q*p;});
+          const svcs=new Set([...Object.keys(svcMap),...Object.keys(execMap),...Object.keys(pQ)]);
+          svcs.forEach(cod=>{
+            const qPrev=svcMap[cod]?.prev||0,qExec=execMap[cod]||0,qPago=pQ[cod]||0;
+            const tarCad=svcMap[cod]?.tar||0,tarBol=pQ[cod]?((pV[cod]||0)/pQ[cod]):0;
+            const row=proc==='todos'?[mA(mes,ano),e,r||'—',XL_PROC_ROT[pr],svcMap[cod]?.desc||cod]:[mA(mes,ano),e,r||'—',svcMap[cod]?.desc||cod];
+            if(wQtd) row.push(qPrev,qExec,qPago);
+            if(wTar) row.push(+tarCad.toFixed(2),+tarBol.toFixed(2));
+            if(wFat) row.push(+(qPrev*tarCad).toFixed(2),+(execV[cod]!=null?execV[cod]:qExec*tarCad).toFixed(2),+(pV[cod]||0).toFixed(2));
+            rows.push(row);
+          });
+       });
       });
     });
     mes++;if(mes>12){mes=1;ano++;}
   }
-  const cols=[{wch:10},{wch:12},{wch:16},{wch:45}];
+  const cols=proc==='todos'?[{wch:10},{wch:12},{wch:16},{wch:22},{wch:45}]:[{wch:10},{wch:12},{wch:16},{wch:45}];
   if(wQtd) cols.push({wch:14},{wch:16},{wch:12});
   if(wTar) cols.push({wch:18},{wch:18});
   if(wFat) cols.push({wch:18},{wch:18},{wch:16});
@@ -1883,11 +1886,11 @@ async function exportarExcel(){
     const umMes=(anoIni===anoFim&&mesIni===mesFim);
     for(const e of estados){
       for(let a=anoIni;a<=anoFim;a++){
-        const dd=await getEquipesMAPI(e,a),funcs=EQT_FUNCOES[proc]||[],regsE=EQT_REGS[e]||[];
+        const dd=await getEquipesMAPI(e,a),regsE=EQT_REGS[e]||[];
         for(let m=1;m<=12;m++){const k=a*12+m;if(k<anoIni*12+mesIni||k>anoFim*12+mesFim) continue;
           regsE.forEach(rg=>{if(reg&&!(e==='PI'&&reg==='PIAUÍ')&&rg!==reg) return;
-            funcs.forEach(fn=>{const q=dd.filter(d=>d.processo===proc&&d.funcao===fn&&d.regional===rg&&d.mes===m).reduce((s,d)=>s+(parseInt(d.quantidade)||0),0);
-              if(q>0){eqRows.push([mA(m,a),e,rg,PROC_ROT[proc]||proc,fn,q]);totEq+=q;}});});}
+            PROCS_XL.forEach(pr=>(EQT_FUNCOES[pr]||[]).forEach(fn=>{const q=dd.filter(d=>d.processo===pr&&d.funcao===fn&&d.regional===rg&&d.mes===m).reduce((s,d)=>s+(parseInt(d.quantidade)||0),0);
+              if(q>0){eqRows.push([mA(m,a),e,rg,PROC_ROT[pr]||pr,fn,q]);totEq+=q;}}));});}
       }
     }
     if(eqRows.length===1) eqRows.push(['Sem quadro de equipes para o período e filtros selecionados','','','','','']);
@@ -1895,7 +1898,7 @@ async function exportarExcel(){
     const we=XLSX.utils.aoa_to_sheet(eqRows);we['!cols']=[{wch:10},{wch:8},{wch:16},{wch:22},{wch:40},{wch:10}];XLSX.utils.book_append_sheet(wb,we,'Equipes');
   }
   if(wCad&&!xlAbaCaderno(wb)) return;
-  if(soCad){const c=C.cads.find(x=>x.id===parseInt(document.getElementById('xl-cad').value));XLSX.writeFile(wb,`CENEGED_Caderno_${c.estado}_${proc}_vig_${String(c.vigencia_inicio||'').replace('/','_')}.xlsx`);fecharModalExcel();return;}
+  if(soCad){const c=C.cads.find(x=>x.id===parseInt(document.getElementById('xl-cad').value));XLSX.writeFile(wb,`CENEGED_Caderno_${c.estado}_${xlProcCad(c)}_vig_${String(c.vigencia_inicio||'').replace('/','_')}.xlsx`);fecharModalExcel();return;}
   XLSX.writeFile(wb,`CENEGED_${est}_${proc}_${mA(mesIni,anoIni).replace('/','_')}_${mA(mesFim,anoFim).replace('/','_')}.xlsx`);fecharModalExcel();
 }
 
